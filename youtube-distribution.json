@@ -1,0 +1,952 @@
+{
+  "name": "YouTube 长视频 → DeepSeek 摘要 → 多渠道分发（作品集 Demo）",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "<h3>YouTube 长视频 → AI 摘要 → 多渠道分发</h3>视频发布后 1 小时内自动完成：<br/>① 拉取频道最新视频 → ② DeepSeek 生成摘要与各平台文案 → ③ 分发到 LinkedIn / X / Slack。<br/><br/><b>客户价值</b>：内容团队每周省 5-6 小时人工改写时间，且不会漏发。<br/><b>演示方式</b>：点击「▶️ 演示入口」执行，全链路用预置示例数据（pinData）跑通，无需任何凭证。",
+        "height": 190,
+        "width": 520,
+        "color": 4
+      },
+      "id": "4818a5c4-2335-408e-8d50-5488e9a43704",
+      "name": "📌 本工作流做什么",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "<b>1. YouTube Data API v3 Key</b>（Query Auth 类型）<br/>name 填 <code>key</code>，value 填 Google Cloud Console 创建的 API key；<br/><b>2. DeepSeek API Key</b>（Header Auth 类型）<br/>name 填 <code>Authorization</code>，value 填 <code>Bearer sk-xxx</code>（platform.deepseek.com 获取）；<br/><b>3. LinkedIn Access Token</b> / <b>X API v2 Bearer Token</b>（Header Auth）<br/><b>4. Slack Incoming Webhook</b>：URL 直接填在节点参数里。<br/><br/>演示模式不需要任何凭证。",
+        "height": 200,
+        "width": 520,
+        "color": 5
+      },
+      "id": "0551bd18-997a-4d5f-b5df-b1f574cdd956",
+      "name": "🔑 需要配置的凭证（仅生产模式）",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "AI 环节用 HTTP Request 直连 <code>https://api.deepseek.com/chat/completions</code>（OpenAI 兼容）。<br/><br/>系统提示词在「⑤ 组装 DeepSeek 请求」Code 节点里，要求输出严格 JSON：<br/><b>summary_cn / summary_en / hooks / tweet / linkedin / newsletter / tags</b>。<br/><br/>想调整各平台文案风格（长度、语气、语言），只改这一个节点的 systemPrompt 即可，不需要动其它节点。",
+        "height": 170,
+        "width": 520,
+        "color": 3
+      },
+      "id": "c5f20454-d7ed-4903-9fff-9542351ff58b",
+      "name": "🤖 DeepSeek 提示词位置",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1250,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "「⚙️ 演示模式开关」节点里 <code>demoMode = true</code>（默认）。<br/><br/><b>true</b>：预置示例数据全链路跑通，输出走「🎬 演示投递」打印，不碰真实 API。<br/><b>false</b>：真实调用 YouTube / DeepSeek / LinkedIn / X / Slack。<br/><br/>交付客户前把演示入口与开关节点删掉即可，其余节点原样保留。",
+        "height": 150,
+        "width": 480,
+        "color": 6
+      },
+      "id": "0fe6e8cc-ebd1-47cd-889c-888deeef0e90",
+      "name": "🎬 演示模式 vs 生产模式",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        680,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "content": "三层保障：<br/>① DeepSeek 节点开了 <code>continueErrorOutput</code>：AI 挂了自动走「⑦b 降级兜底」，用标题+描述发基础文案，<b>不漏发</b>；<br/>② 无新视频时 IF 走空分支直接结束；<br/>③ 「🛟 全局错误兜底」Error Trigger 捕获任何未处理错误 → Slack 告警。<br/><br/>演示中可把 DeepSeek 节点取消 pin、删掉凭证执行一次，即可看到降级链路。",
+        "height": 160,
+        "width": 500,
+        "color": 7
+      },
+      "id": "8305db4c-a071-4241-81b9-020e2ff8b95a",
+      "name": "🛟 错误处理设计",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        600
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "39506263-753f-4914-b9fb-f03940e9c06e",
+      "name": "▶️ 演示入口：点击执行（预置示例数据，无需凭证）",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -340,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 60,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "d5e3f4b7-13cb-487b-a56f-fba31e999ecf",
+      "name": "⏰ 生产触发器：每小时检查频道新视频",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        -340,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// =============================================================\n// 演示模式开关\n// demoMode = true  : 用预置示例数据(pinData)全链路跑通，不需要任何凭证\n// demoMode = false : 生产模式，真实调用 YouTube / DeepSeek / 各平台 API\n// 上线前把下一行改为 false\n// =============================================================\nconst staticData = $getWorkflowStaticData('global');\nstaticData.demoMode = true;\nreturn $input.all();"
+      },
+      "id": "9063b7b7-0bc0-49d2-8f83-35e931b8fba4",
+      "name": "⚙️ 演示模式开关（上线改 false）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -120,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://www.googleapis.com/youtube/v3/search?part=snippet&channelId=YOUR_CHANNEL_ID&order=date&type=video&maxResults=5",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {}
+      },
+      "id": "dbd26a06-2cda-4edc-9630-f14deba6121f",
+      "name": "① YouTube API: 获取频道最新视频",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        120,
+        460
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "b7021d1c-9bf6-4bcc-a59c-cb401d75b18f",
+          "name": "YouTube Data API v3 Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 输入: YouTube search API 响应（①节点输出，可能是 pinData 示例）\nconst staticData = $getWorkflowStaticData('global');\nconst demoMode = staticData.demoMode === true;\nconst response = $input.first().json;\nconst items = (response.items || []).map(function (v) {\n  return {\n    json: {\n      videoId: v.id && v.id.videoId,\n      title: v.snippet && v.snippet.title,\n      description: v.snippet && v.snippet.description,\n      channelTitle: v.snippet && v.snippet.channelTitle,\n      publishedAt: v.snippet && v.snippet.publishedAt,\n    },\n  };\n});\nif (demoMode) {\n  // 演示模式不做去重，保证每次点击都能看到结果\n  staticData.lastVideoIds = [];\n  return items;\n}\n// 生产模式: 与上次运行对比，只处理新视频\nconst processed = staticData.lastVideoIds || [];\nconst newItems = items.filter(function (i) {\n  return i.json.videoId && processed.indexOf(i.json.videoId) === -1;\n});\nstaticData.lastVideoIds = processed.concat(newItems.map(function (i) { return i.json.videoId; })).slice(-50);\nreturn newItems;"
+      },
+      "id": "8cb7f798-0694-44e8-a3a0-6ce78e424f0f",
+      "name": "② 提取新视频 & 去重（记住上次处理过的）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "7f7162d7-0fd0-4f32-ae6e-bc4191b2d94d",
+              "leftValue": "={{ $json.videoId }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8d38a71d-ca52-4d45-937c-b974de1869d4",
+      "name": "③ 有新视频吗？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        680,
+        460
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "e124c7c2-97a9-4a2d-b0e7-514b1be1f0ed",
+      "name": "✅ 无新视频，本轮结束（生产每小时自动查）",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        680,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,statistics&id={{ $json.videoId }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "options": {}
+      },
+      "id": "ac6deeb0-7e5d-4aa9-827c-21e09b79fc38",
+      "name": "④ 获取视频详情（时长/播放量，丰富摘要素材）",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        960,
+        420
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "id": "b7021d1c-9bf6-4bcc-a59c-cb401d75b18f",
+          "name": "YouTube Data API v3 Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 输入: YouTube videos/details API 响应(④节点输出)\n// 输出: 单条 item，携带 DeepSeek 请求体 aiPayload；视频元数据暂存 staticData\nconst staticData = $getWorkflowStaticData('global');\nconst details = $input.first().json;\nconst items = details.items || [];\nif (!items.length) {\n  throw new Error('YouTube API 未返回视频详情，请检查 channelId / API key');\n}\nconst v = items[0];\nconst meta = {\n  videoId: v.id || '',\n  title: (v.snippet && v.snippet.title) || '',\n  description: (v.snippet && v.snippet.description) || '',\n  duration: (v.contentDetails && v.contentDetails.duration) || '',\n  viewCount: (v.statistics && v.statistics.viewCount) || '',\n  likeCount: (v.statistics && v.statistics.likeCount) || '',\n  url: v.id ? 'https://www.youtube.com/watch?v=' + v.id : '',\n};\nstaticData.lastVideoMeta = meta;\nconst systemPrompt = [\n  '你是资深内容运营，负责把 YouTube 长视频改写成多平台分发文案。',\n  '只输出一个合法 JSON 对象，不要 markdown、不要多余文字。字段:',\n  'summary_cn: 中文摘要(<=120字)',\n  'summary_en: English summary(<=80 words)',\n  'hooks: 3条钩子文案(数组,每条<=15字)',\n  'tweet: X/Twitter 文案(<=280字符,含2-3个话题标签)',\n  'linkedin: LinkedIn 专业贴(<=1300字符,分段,少量emoji)',\n  'newsletter: 邮件通讯摘要(<=150字)',\n  'tags: 5-8个标签(字符串数组)',\n].join('\\n');\nreturn [\n  {\n    json: {\n      videoTitle: meta.title,\n      videoUrl: meta.url,\n      aiPayload: {\n        model: 'deepseek-chat',\n        temperature: 0.7,\n        response_format: { type: 'json_object' },\n        messages: [\n          { role: 'system', content: systemPrompt },\n          { role: 'user', content: JSON.stringify(meta) },\n        ],\n      },\n    },\n  },\n];"
+      },
+      "id": "037e8ae2-bdd9-4b2a-9e1d-e39105b687b5",
+      "name": "⑤ 组装 DeepSeek 请求（提示词在这里改）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepseek.com/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.aiPayload) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "93662a7e-17bc-4221-869e-35411a8486ca",
+      "name": "⑥ DeepSeek: 生成摘要 + 各平台文案",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1520,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "25cbf18c-6611-44b3-982b-c60276fcff32",
+          "name": "DeepSeek API Key"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 输入: DeepSeek chat/completions 响应(⑥节点输出)\n// 输出: 每渠道一条 item (linkedin / x / slack / newsletter)\nconst staticData = $getWorkflowStaticData('global');\nconst response = $input.first().json;\nconst content = response.choices && response.choices[0] && response.choices[0].message && response.choices[0].message.content;\nlet parsed = {};\ntry {\n  parsed = typeof content === 'string' ? JSON.parse(content) : content;\n} catch (e) {\n  throw new Error('AI 返回的 JSON 解析失败: ' + e.message);\n}\nconst meta = staticData.lastVideoMeta || {};\nconst base = {\n  videoTitle: meta.title || '',\n  videoUrl: meta.url || '',\n  summaryCn: parsed.summary_cn || '',\n  summaryEn: parsed.summary_en || '',\n  tags: (parsed.tags || []).join(', '),\n  demoMode: staticData.demoMode === true,\n};\nconst tweets = (parsed.tweet || '').split(/\\n{2,}/).filter(Boolean);\nreturn [\n  { json: Object.assign({}, base, { channel: 'linkedin', text: parsed.linkedin || '' }) },\n  { json: Object.assign({}, base, { channel: 'x', text: tweets.join('\\n\\n') }) },\n  { json: Object.assign({}, base, { channel: 'slack', text: (parsed.hooks || []).map(function (h, i) { return (i + 1) + '. ' + h; }).join('\\n') + '\\n\\n🔗 ' + base.videoUrl + '\\n\\n摘要: ' + base.summaryCn }) },\n  { json: Object.assign({}, base, { channel: 'newsletter', text: parsed.newsletter || '' }) },\n];"
+      },
+      "id": "1b0813da-3e25-4df0-9f69-f273ccc76186",
+      "name": "⑦ 解析 AI JSON → 每渠道一条文案",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ⑥ DeepSeek 调用失败时的降级路径：\n// 用标题+描述生成基础文案，保证分发链路不中断（宁可发基础版，不可漏发）\nconst staticData = $getWorkflowStaticData('global');\nconst meta = staticData.lastVideoMeta || {};\nconst title = meta.title || 'Untitled video';\nconst url = meta.url || '';\nconst base = {\n  videoTitle: title,\n  videoUrl: url,\n  summaryCn: '(AI 摘要不可用，已降级为基础文案)',\n  summaryEn: '',\n  tags: '',\n  demoMode: staticData.demoMode === true,\n  degraded: true,\n};\nreturn [\n  { json: Object.assign({}, base, { channel: 'linkedin', text: '🎬 New video published: ' + title + '\\n\\n' + url + '\\n\\n(AI summary temporarily unavailable — basic copy sent. Check workflow error logs.)' }) },\n  { json: Object.assign({}, base, { channel: 'x', text: 'New video: ' + title + ' ' + url }) },\n  { json: Object.assign({}, base, { channel: 'slack', text: '📺 New upload: ' + title + '\\n' + url }) },\n  { json: Object.assign({}, base, { channel: 'newsletter', text: title + ' — ' + url }) },\n];"
+      },
+      "id": "3392c016-004e-44b2-a2ee-f1ce8ac580bb",
+      "name": "⑦b 降级兜底：标题+描述生成基础文案",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1800,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      },
+      "id": "ac407d99-413e-4748-9395-e34a4694aa28",
+      "name": "🔀 汇合：AI 成功 / 降级两条路径",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        1980,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "60ea77b7-245e-4a03-84ef-d6eed6d78d90",
+              "leftValue": "={{ $json.demoMode }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e9f2b7db-7ef6-4631-a23d-18566c8fec1b",
+      "name": "⑧ 演示模式？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        2260,
+        440
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 演示模式：不调用真实第三方 API。\n// 逐渠道“打印”最终文案 —— 演示时把本节点输出/执行日志展示给客户看\nconst items = $input.all();\nconst out = items.map(function (i) {\n  console.log('==== [' + i.json.channel.toUpperCase() + '] ====');\n  console.log(i.json.text);\n  console.log('----');\n  return {\n    json: {\n      channel: i.json.channel,\n      text: i.json.text,\n      videoTitle: i.json.videoTitle,\n      videoUrl: i.json.videoUrl,\n      delivered: false,\n      note: '演示模式: 未真实发送。把「演示模式开关」节点改成 false 即走真实渠道 API。',\n    },\n  };\n});\nreturn out;"
+      },
+      "id": "2d2ba21e-cb8b-41cd-aa61-925750b746f8",
+      "name": "🎬 演示投递：打印各渠道最终文案",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "linkedin",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "x",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "slack",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "newsletter",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "023b872d-6059-4b08-bb34-1099518676af",
+      "name": "⑨ 按渠道路由（生产模式）",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        2540,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.linkedin.com/v2/ugcPosts",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ author: 'urn:li:organization:YOUR_COMPANY_URN', lifecycleState: 'PUBLISHED', specificContent: { 'com.linkedin.ugc.ShareContent': { shareCommentary: { text: $json.text }, shareMediaCategory: 'NONE' } }, visibility: { 'com.linkedin.ugc.MemberNetworkVisibility': 'PUBLIC' } }) }}",
+        "options": {}
+      },
+      "id": "cd7807cd-183f-4cad-b7ae-5433002633b2",
+      "name": "LinkedIn 发布（生产）",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2820,
+        300
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "a27e0f77-812c-4686-9320-73d6585d6838",
+          "name": "LinkedIn Access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.com/2/tweets",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.text }) }}",
+        "options": {}
+      },
+      "id": "9c1aa9b4-d191-4f0b-ad4f-c6ed53e6ee1d",
+      "name": "X / Twitter 发布（生产）",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2820,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "9629f5ab-e410-44ff-b81c-4122c38c2c51",
+          "name": "X API v2 Bearer Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/WORKSPACE/WEBHOOK/PATH",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '📺 New video published: ' + $json.videoTitle + '\\n' + $json.videoUrl + '\\n\\n' + $json.text }) }}",
+        "options": {}
+      },
+      "id": "2bc4db34-564f-480d-96e7-70a41efeab21",
+      "name": "Slack 通知团队（生产）",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        2820,
+        500
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "710c7314-b31e-4065-9b5a-0081b8166be1",
+      "name": "💤 Newsletter 渠道预留（未启用）",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2820,
+        620
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "06b2aeca-f140-40ef-8a62-3d75bfb3a8f2",
+      "name": "🛟 全局错误兜底（Error Trigger）",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        1600,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/WORKSPACE/WEBHOOK/PATH",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '⚠️ YouTube 分发工作流出错：' + $json.error.message + '（工作流: ' + $json.workflow.name + '，执行: ' + $json.execution.id + '）' }) }}",
+        "options": {}
+      },
+      "id": "5dfabdb4-031c-440e-b046-9b4c9c91e8b4",
+      "name": "🔔 出错时：Slack 告警（webhook 占位）",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1880,
+        660
+      ]
+    }
+  ],
+  "connections": {
+    "📌 本工作流做什么": {
+      "main": []
+    },
+    "🔑 需要配置的凭证（仅生产模式）": {
+      "main": []
+    },
+    "🤖 DeepSeek 提示词位置": {
+      "main": []
+    },
+    "🎬 演示模式 vs 生产模式": {
+      "main": []
+    },
+    "🛟 错误处理设计": {
+      "main": []
+    },
+    "▶️ 演示入口：点击执行（预置示例数据，无需凭证）": {
+      "main": [
+        [
+          {
+            "node": "⚙️ 演示模式开关（上线改 false）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⏰ 生产触发器：每小时检查频道新视频": {
+      "main": [
+        [
+          {
+            "node": "⚙️ 演示模式开关（上线改 false）",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "⚙️ 演示模式开关（上线改 false）": {
+      "main": [
+        [
+          {
+            "node": "① YouTube API: 获取频道最新视频",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "① YouTube API: 获取频道最新视频": {
+      "main": [
+        [
+          {
+            "node": "② 提取新视频 & 去重（记住上次处理过的）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "② 提取新视频 & 去重（记住上次处理过的）": {
+      "main": [
+        [
+          {
+            "node": "③ 有新视频吗？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "③ 有新视频吗？": {
+      "main": [
+        [
+          {
+            "node": "④ 获取视频详情（时长/播放量，丰富摘要素材）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "✅ 无新视频，本轮结束（生产每小时自动查）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "✅ 无新视频，本轮结束（生产每小时自动查）": {
+      "main": [
+        []
+      ]
+    },
+    "④ 获取视频详情（时长/播放量，丰富摘要素材）": {
+      "main": [
+        [
+          {
+            "node": "⑤ 组装 DeepSeek 请求（提示词在这里改）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑤ 组装 DeepSeek 请求（提示词在这里改）": {
+      "main": [
+        [
+          {
+            "node": "⑥ DeepSeek: 生成摘要 + 各平台文案",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑥ DeepSeek: 生成摘要 + 各平台文案": {
+      "main": [
+        [
+          {
+            "node": "⑦ 解析 AI JSON → 每渠道一条文案",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "⑦b 降级兜底：标题+描述生成基础文案",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑦ 解析 AI JSON → 每渠道一条文案": {
+      "main": [
+        [
+          {
+            "node": "🔀 汇合：AI 成功 / 降级两条路径",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑦b 降级兜底：标题+描述生成基础文案": {
+      "main": [
+        [
+          {
+            "node": "🔀 汇合：AI 成功 / 降级两条路径",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🔀 汇合：AI 成功 / 降级两条路径": {
+      "main": [
+        [
+          {
+            "node": "⑧ 演示模式？",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "⑧ 演示模式？": {
+      "main": [
+        [
+          {
+            "node": "🎬 演示投递：打印各渠道最终文案",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "⑨ 按渠道路由（生产模式）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎬 演示投递：打印各渠道最终文案": {
+      "main": [
+        []
+      ]
+    },
+    "⑨ 按渠道路由（生产模式）": {
+      "main": [
+        [
+          {
+            "node": "LinkedIn 发布（生产）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "X / Twitter 发布（生产）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Slack 通知团队（生产）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "💤 Newsletter 渠道预留（未启用）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LinkedIn 发布（生产）": {
+      "main": [
+        []
+      ]
+    },
+    "X / Twitter 发布（生产）": {
+      "main": [
+        []
+      ]
+    },
+    "Slack 通知团队（生产）": {
+      "main": [
+        []
+      ]
+    },
+    "💤 Newsletter 渠道预留（未启用）": {
+      "main": [
+        []
+      ]
+    },
+    "🛟 全局错误兜底（Error Trigger）": {
+      "main": [
+        [
+          {
+            "node": "🔔 出错时：Slack 告警（webhook 占位）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔔 出错时：Slack 告警（webhook 占位）": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Singapore",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {
+    "① YouTube API: 获取频道最新视频": [
+      {
+        "json": {
+          "kind": "youtube#searchListResponse",
+          "items": [
+            {
+              "id": {
+                "kind": "youtube#video",
+                "videoId": "SAMPLE_VIDEO_1"
+              },
+              "snippet": {
+                "publishedAt": "2026-12-20T09:00:00Z",
+                "channelId": "UC_SAMPLE",
+                "title": "How We Cut Content Repurposing from 6 Hours to 20 Minutes with n8n",
+                "description": "In this video we walk through our automated content pipeline: YouTube long-form videos are summarized by DeepSeek and republished to LinkedIn, X and Slack without manual copywriting. Covers workflow design, prompt engineering and error handling.",
+                "channelTitle": "Automation Lab",
+                "thumbnails": {}
+              }
+            },
+            {
+              "id": {
+                "kind": "youtube#video",
+                "videoId": "SAMPLE_VIDEO_2"
+              },
+              "snippet": {
+                "publishedAt": "2026-12-14T15:30:00Z",
+                "channelId": "UC_SAMPLE",
+                "title": "n8n + DeepSeek: Build an AI Summarizer in 15 Minutes",
+                "description": "Quick build-along tutorial for content teams.",
+                "channelTitle": "Automation Lab",
+                "thumbnails": {}
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "④ 获取视频详情（时长/播放量，丰富摘要素材）": [
+      {
+        "json": {
+          "kind": "youtube#videoListResponse",
+          "items": [
+            {
+              "id": "SAMPLE_VIDEO_1",
+              "snippet": {
+                "publishedAt": "2026-12-20T09:00:00Z",
+                "title": "How We Cut Content Repurposing from 6 Hours to 20 Minutes with n8n",
+                "description": "In this video we walk through our automated content pipeline: YouTube long-form videos are summarized by DeepSeek and republished to LinkedIn, X and Slack without manual copywriting.",
+                "channelId": "UC_SAMPLE",
+                "channelTitle": "Automation Lab"
+              },
+              "contentDetails": {
+                "duration": "PT14M32S",
+                "dimension": "2d",
+                "definition": "hd",
+                "caption": "true"
+              },
+              "statistics": {
+                "viewCount": "24500",
+                "likeCount": "1320",
+                "favoriteCount": "0",
+                "commentCount": "86"
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "⑥ DeepSeek: 生成摘要 + 各平台文案": [
+      {
+        "json": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"summary_cn\":\"本期演示：用 n8n 把 6 小时的跨平台内容改写压缩到 20 分钟，覆盖工作流设计、提示词与错误处理。\",\"summary_en\":\"How we cut cross-platform content repurposing from 6 hours to 20 minutes using n8n and DeepSeek — workflow design, prompting and error handling.\",\"hooks\":[\"6小时工作缩到20分钟\",\"n8n 自动改写全流程\",\"AI 摘要+多渠道一键分发\"],\"tweet\":\"We replaced 6 hours of manual repurposing with a 20-min n8n workflow 🚀\\n\\nYouTube video → DeepSeek summary → LinkedIn + X + Slack\\n\\nFull walkthrough in the video.\\n\\n#n8n #automation #AIOps\",\"linkedin\":\"Most content teams spend 5-6 hours repurposing one long video across channels. 🎬\\n\\nWe built an n8n pipeline that does it in 20 minutes:\\n\\n1️⃣ Detect new YouTube uploads every hour\\n2️⃣ DeepSeek generates a summary + channel-native copy\\n3️⃣ Posts go to LinkedIn, X and Slack automatically\\n4️⃣ If the AI fails, a fallback copy ships instead — no silent gaps\\n\\nThe best part: every step is auditable and editable by non-engineers.\\n\\nCurious how we handle prompt design and error branches? The comments are open 👇\",\"newsletter\":\"本周更新：内容改写流水线上线。新视频发布后一小时内自动生成摘要与各平台文案，团队只需审核发布。\",\"tags\":[\"n8n\",\"automation\",\"DeepSeek\",\"content-marketing\",\"AI-workflow\",\"productivity\"]}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 420,
+            "completion_tokens": 380,
+            "total_tokens": 800
+          }
+        }
+      }
+    ]
+  },
+  "active": false,
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "513aab74-6568-4319-a6c8-fdf15727bbfc"
+  }
+}

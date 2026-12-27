@@ -1,0 +1,962 @@
+{
+  "name": "发票 PDF → DeepSeek 结构化 → Google Sheets 记账（作品集 Demo）",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "<h3>发票 PDF → 文本提取 → DeepSeek 结构化 → Google Sheets 记账</h3>上传发票 PDF 后自动完成：<br/>① 提取 PDF 文本 → ② DeepSeek 提取结构化字段（发票号/日期/供应商/明细/税额/总额）→ ③ 业务校验（小计+税=总额？）→ ④ 写入 Google Sheets 汇总表+明细表，并生成 CSV 存档。<br/><br/><b>客户价值</b>：财务/簿记团队每张发票省 5-8 分钟手工录入，错误率归零。<br/><b>演示方式</b>：点击「▶️ 演示入口」用内置示例发票跑通，无需上传、无需凭证。",
+        "height": 200,
+        "width": 560,
+        "color": 4
+      },
+      "id": "762754a1-2647-4e60-8030-dc990665d968",
+      "name": "📌 本工作流做什么",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "<b>1. DeepSeek API Key</b>（Header Auth）<br/>name: <code>Authorization</code>，value: <code>Bearer sk-xxx</code>；<br/><b>2. Google Service Account</b>（googleApi，写 Google Sheets）<br/>记得把 Service Account 邮箱加入目标 Spreadsheet 的编辑者。<br/><b>3. Slack Incoming Webhook</b>（人工复核提醒 + 出错告警，URL 填在节点参数）。<br/><br/>演示模式不需要任何凭证。",
+        "height": 180,
+        "width": 560,
+        "color": 5
+      },
+      "id": "94a1b2a1-e48e-440a-ae6e-e7c5bcf1cebd",
+      "name": "🔑 需要配置的凭证（仅生产模式）",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -680,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "content": "提示词在「④ 组装 DeepSeek 请求」节点里，要求输出严格 JSON：<br/><b>invoice_number / invoice_date / due_date / vendor_name / vendor_tax_id / buyer_name / currency / line_items[] / subtotal / tax_rate / tax_amount / total_amount / notes</b>。<br/><br/>金额一律 number 类型、不带千分位。改 schema 只动这一个节点。",
+        "height": 150,
+        "width": 520,
+        "color": 3
+      },
+      "id": "252db011-9603-461c-950a-46cfcb1d1d75",
+      "name": "🧾 DeepSeek 发票 schema",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "Extract from File 只能提取<b>含文本层</b>的 PDF（电子发票/系统导出发票）。<br/><br/>纯扫描件（图片型）会走「③ 提取到文本？」的 false 分支，返回 422 并提示需要 OCR。<br/><br/>OCR 服务（Google Vision / AWS Textract）是<b>付费增值项</b>，可作为追加报价项卖给客户。",
+        "height": 150,
+        "width": 520,
+        "color": 6
+      },
+      "id": "2055f2cb-3f32-4f0b-bc97-66e163d40fdc",
+      "name": "⚠️ 扫描件发票（无文本层）",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        560,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "content": "① DeepSeek 节点 <code>continueErrorOutput</code>：AI 挂了走「⑤b 正则降级」提取基础字段并标记 needs_review，<b>发票不丢</b>；<br/>② 「⑧ 校验通过？」：小计+税额≠总额 自动标记 needs_review 并 Slack 提醒人工复核，<b>坏数据进不了正式账</b>；<br/>③ 全局 Error Trigger → Slack 告警。",
+        "height": 150,
+        "width": 480,
+        "color": 7
+      },
+      "id": "60132c59-2f6a-4ac6-b49b-e2a8389d35aa",
+      "name": "🛟 错误处理设计",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1900,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "invoice-inbox",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "data"
+        }
+      },
+      "id": "f00cc902-1bcb-4da7-9b2d-01e9059212b9",
+      "name": "📄 生产入口：Webhook 接收发票 PDF",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        -380,
+        340
+      ],
+      "webhookId": "d14ccd2b-c0bc-4ad7-befc-2180677ac130"
+    },
+    {
+      "parameters": {},
+      "id": "39494171-e120-4709-9222-268ddc99f77b",
+      "name": "▶️ 演示入口：内置示例发票（无需上传）",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 演示入口：内置示例发票文本（对应 SAMPLE-DATA.md 的 invoice-1）\nconst sample = [\n  'ACME SUPPLIES PTE LTD',\n  '1 Raffles Place, Singapore 048616',\n  'GST Reg No: 20-1234567-Z',\n  '----------------------------------------',\n  'TAX INVOICE',\n  'Invoice No: INV-2026-00421',\n  'Invoice Date: 2026-12-18',\n  'Due Date: 2027-01-17',\n  '----------------------------------------',\n  'Bill To:',\n  'Northwind Trading Co.',\n  '12 Marina Boulevard, Singapore 018982',\n  '----------------------------------------',\n  'Item            Qty    Unit Price   Amount',\n  'Consulting - n8n setup      2     750.00     1,500.00',\n  'DeepSeek API integration    1     1,200.00   1,200.00',\n  'Training session (4h)       1     600.00     600.00',\n  '----------------------------------------',\n  'Subtotal:                    3,300.00',\n  'GST (9%):                    297.00',\n  'TOTAL:                       3,597.00',\n  '----------------------------------------',\n  'Payment: Bank transfer within 30 days',\n].join('\\n');\nreturn [{ json: { sampleText: sample, source: 'demo-sample' } }];"
+      },
+      "id": "0393e174-a394-4245-888f-c00fa722a51a",
+      "name": "📦 载入示例发票文本（演示）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "af8ad7d4-879a-4a96-9c64-4dd0166be5e5",
+              "leftValue": "={{ !!$binary.data }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "1f589c29-e0bb-4dc6-ad3d-f62e85f62303",
+      "name": "① 是 PDF 二进制文件吗？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -120,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: '请上传 PDF 文件（binary 字段名: data）', hint: '演示请用「▶️ 演示入口」分支' } }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "86d9e72c-3084-4ad5-8878-36ff0322167d",
+      "name": "❌ 返回 400：请上传 PDF",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        160,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {
+          "joinPages": true
+        }
+      },
+      "id": "20fc635d-6517-4bc2-a31d-c768ba31cbc6",
+      "name": "② 提取 PDF 文本（Extract from File）",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        160,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9153c0fe-7db2-4c42-ac02-686e10ef863f",
+              "leftValue": "={{ ($json.text || '').length > 50 }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4398f2da-8f2c-4a72-b3b9-b1c23a257821",
+      "name": "③ 提取到文本了吗？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        440,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: false, error: 'PDF 无可提取文本层（疑似扫描件）', next: '需要 OCR 服务（Google Vision / AWS Textract）——付费增值项，可联系我们接入' } }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "6ce98e54-2202-4fdb-a550-7dcabda08c8d",
+      "name": "⚠️ 扫描件：提示需 OCR 服务（增值项）",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        720,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      },
+      "id": "943a4333-4a0c-41a5-99fb-569ae2daedbb",
+      "name": "🔀 入口汇合：Webhook / 演示",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        560,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 输入: ①webhook路径的 PDF 提取文本 或 ②演示路径的示例文本\n// 输出: 单条 item，携带 DeepSeek 请求体；原文暂存 staticData\nconst staticData = $getWorkflowStaticData('global');\nconst first = $input.first().json;\nlet text = (first && (first.text || first.sampleText)) || '';\ntext = String(text).trim();\nif (text.length < 20) {\n  throw new Error('发票文本过短，无法提取。请确认 PDF 含文本层（扫描件需要 OCR 服务）');\n}\nstaticData.lastInvoiceText = text;\nconst systemPrompt = [\n  '你是财务数据录入助手。从发票文本中提取结构化数据，只输出一个合法 JSON 对象，不要 markdown。字段:',\n  'invoice_number: string',\n  'invoice_date: YYYY-MM-DD',\n  'due_date: YYYY-MM-DD(没有则 null)',\n  'vendor_name: string',\n  'vendor_tax_id: string(没有则 null)',\n  'buyer_name: string',\n  'currency: ISO 4217 三位码(默认 SGD)',\n  'line_items: [{description, quantity:number, unit_price:number, amount:number}]',\n  'subtotal: number, tax_rate: number(百分比,如9), tax_amount: number, total_amount: number',\n  'notes: string(支付条款等,没有则 null)',\n  '数字一律输出 number 类型，金额不要带千分位逗号。',\n].join('\\n');\nreturn [\n  {\n    json: {\n      aiPayload: {\n        model: 'deepseek-chat',\n        temperature: 0.1,\n        response_format: { type: 'json_object' },\n        messages: [\n          { role: 'system', content: systemPrompt },\n          { role: 'user', content: text },\n        ],\n      },\n    },\n  },\n];"
+      },
+      "id": "f4a3eaf3-ddec-4345-a66f-8f52ef803c71",
+      "name": "④ 组装 DeepSeek 请求（发票 schema 在这里改）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepseek.com/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.aiPayload) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "90563f8e-38a9-446c-9dc3-fea9e2cb437f",
+      "name": "⑤ DeepSeek: 发票结构化提取",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1000,
+        420
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "25cbf18c-6611-44b3-982b-c60276fcff32",
+          "name": "DeepSeek API Key"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ⑤ DeepSeek 失败时的降级路径：正则提取基础字段（发票号/日期/总额），标记需人工复核\nconst staticData = $getWorkflowStaticData('global');\nconst text = staticData.lastInvoiceText || '';\nconst invMatch = text.match(/Invoice\\s*(?:No|Number|#)?[:\\s]*([A-Z0-9-]{4,})/i);\nconst totalMatch = text.match(/(?:TOTAL|Total)[:\\s]*([\\d,]+\\.?\\d*)/);\nconst dateMatch = text.match(/Invoice\\s*Date[:\\s]*([\\d]{4}-[\\d]{2}-[\\d]{2}|[\\d]{1,2}[\\/\\-][\\d]{1,2}[\\/\\-][\\d]{4})/i);\nconst vendorMatch = text.split('\\n').filter(function (l) { return l.trim() && !/invoice|date|total|subtotal|item|qty|amount|payment|-----/i.test(l); });\nconst clean = function (s) { return s ? s.replace(/,/g, '') : '0'; };\nconst header = {\n  invoiceNumber: invMatch ? invMatch[1] : '',\n  vendorName: (vendorMatch[0] || '').trim(),\n  invoiceDate: dateMatch ? dateMatch[1] : '',\n  dueDate: '',\n  currency: 'SGD',\n  subtotal: 0,\n  taxAmount: 0,\n  totalAmount: totalMatch ? parseFloat(clean(totalMatch[1])) : 0,\n  needsReview: true,\n  status: 'needs_review',\n  degraded: true,\n};\nstaticData.lastInvoice = header;\nreturn [{ json: Object.assign({}, header, { lineItems: [] }) }];"
+      },
+      "id": "6b0d2290-db36-4b34-a85a-104f5173b7b0",
+      "name": "⑤b 降级兜底：正则提取基础字段",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      },
+      "id": "db46ee86-2f30-4650-bd7a-e22ce17b2675",
+      "name": "🔀 汇合：AI 成功 / 正则降级",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        1360,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 输入: DeepSeek 响应(⑤) 或 降级结果(⑤b)\n// 输出: 单条 item = 发票主行 + lineItems(明细数组)\n// 校验: |小计 + 税额 - 总额| > 0.01 → needs_review\nconst staticData = $getWorkflowStaticData('global');\nconst raw = $input.first().json;\nlet parsed = raw;\nif (raw.choices && raw.choices[0] && raw.choices[0].message) {\n  const content = raw.choices[0].message.content;\n  try {\n    parsed = typeof content === 'string' ? JSON.parse(content) : content;\n  } catch (e) {\n    throw new Error('AI 返回的 JSON 解析失败: ' + e.message);\n  }\n}\nconst num = function (v) { const n = Number(v); return isFinite(n) ? n : 0; };\nconst subtotal = num(parsed.subtotal);\nconst taxAmount = num(parsed.tax_amount !== undefined ? parsed.tax_amount : parsed.taxAmount);\nconst totalAmount = num(parsed.total_amount !== undefined ? parsed.total_amount : parsed.totalAmount);\nconst lineItems = Array.isArray(parsed.line_items) ? parsed.line_items : [];\nconst diff = Math.abs(subtotal + taxAmount - totalAmount);\nconst aiNeedsReview = diff > 0.01 || !parsed.invoice_number || lineItems.length === 0;\nconst header = {\n  invoiceNumber: parsed.invoice_number || '',\n  vendorName: parsed.vendor_name || '',\n  buyerName: parsed.buyer_name || '',\n  vendorTaxId: parsed.vendor_tax_id || null,\n  invoiceDate: parsed.invoice_date || '',\n  dueDate: parsed.due_date || '',\n  currency: (parsed.currency || 'SGD').toUpperCase(),\n  subtotal: subtotal,\n  taxRate: num(parsed.tax_rate),\n  taxAmount: taxAmount,\n  totalAmount: totalAmount,\n  notes: parsed.notes || null,\n  needsReview: aiNeedsReview || parsed.degraded === true,\n  status: (aiNeedsReview || parsed.degraded === true) ? 'needs_review' : 'booked',\n  rawTextLength: (staticData.lastInvoiceText || '').length,\n};\nstaticData.lastInvoice = header;\nreturn [{ json: Object.assign({}, header, { lineItems: lineItems }) }];"
+      },
+      "id": "5a109876-6204-46da-9441-a8ea89f04ef1",
+      "name": "⑥ 解析 + 业务校验（小计+税=总额？）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1280,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 从发票主行拆分明细行 → 写入「明细表」Sheet\nconst item = $input.first().json;\nconst lines = item.lineItems || [];\nreturn lines.map(function (li) {\n  return {\n    json: {\n      invoiceNumber: item.invoiceNumber,\n      description: li.description || '',\n      quantity: Number(li.quantity) || 0,\n      unitPrice: Number(li.unit_price !== undefined ? li.unit_price : li.unitPrice) || 0,\n      amount: Number(li.amount) || 0,\n      currency: item.currency,\n    },\n  };\n});"
+      },
+      "id": "4c4d9db4-438b-4ae9-93dd-cca877d1f1d9",
+      "name": "⑦ 明细行拆分",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "e3c3e2d2-664b-4f7e-bd7a-c79ad79011cf",
+              "leftValue": "={{ $json.needsReview }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "false"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e62e2f17-1e97-47ed-8aef-e686d06b2c70",
+      "name": "⑧ 校验通过？（无需人工复核）",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1560,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/WORKSPACE/WEBHOOK/PATH",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '🧾 发票需人工复核: ' + $json.invoiceNumber + ' (供应商: ' + $json.vendorName + ', 总额: ' + $json.totalAmount + ' ' + $json.currency + ')' }) }}",
+        "options": {}
+      },
+      "id": "5724ffc5-b676-4bb7-a99e-5f2eac4499b2",
+      "name": "🔔 需人工复核 → Slack 提醒",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1840,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      },
+      "id": "28ea255b-2757-4703-80c4-c15bd5b49d4d",
+      "name": "🔀 汇合：校验通过 / 人工复核提醒",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        2160,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 生成汇总表行（去掉 lineItems，Sheet 列按需映射）\nconst i = $input.first().json;\nreturn [\n  {\n    json: {\n      invoiceNumber: i.invoiceNumber,\n      vendorName: i.vendorName,\n      buyerName: i.buyerName,\n      invoiceDate: i.invoiceDate,\n      dueDate: i.dueDate,\n      currency: i.currency,\n      subtotal: i.subtotal,\n      taxRate: i.taxRate,\n      taxAmount: i.taxAmount,\n      totalAmount: i.totalAmount,\n      status: i.status,\n      needsReview: i.needsReview,\n      notes: i.notes,\n    },\n  },\n];"
+      },
+      "id": "5c17b950-c484-4566-8d2b-a4997b9972c9",
+      "name": "⑨ 生成汇总表行",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1840,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {
+          "useAppend": true
+        }
+      },
+      "id": "fc5f4037-d91e-4fc6-a639-b774240edd57",
+      "name": "⑩ 写入 Google Sheets：发票汇总表",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2120,
+        460
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "e5f360ad-9f4f-42ba-a84e-062f90a54061",
+          "name": "Google Service Account (Sheets)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {
+          "useAppend": true
+        }
+      },
+      "id": "e52860d8-940d-4652-851a-416640b24bfe",
+      "name": "⑪ 写入 Google Sheets：发票明细表",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1840,
+        340
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "e77de28e-2506-4f84-82c4-bd26e04a713f",
+          "name": "Google Service Account (Sheets)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "toFile",
+        "fileFormat": "csv",
+        "binaryPropertyName": "data",
+        "options": {
+          "fileName": "invoices-backup.csv",
+          "headerRow": true
+        }
+      },
+      "id": "02de3f4c-3a64-448c-bb48-689d9f8daa8b",
+      "name": "⑫ CSV 存档备份",
+      "type": "n8n-nodes-base.spreadsheetFile",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        460
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { ok: true, invoiceNumber: $getWorkflowStaticData('global').lastInvoice.invoiceNumber, vendorName: $getWorkflowStaticData('global').lastInvoice.vendorName, totalAmount: $getWorkflowStaticData('global').lastInvoice.totalAmount, currency: $getWorkflowStaticData('global').lastInvoice.currency, status: $getWorkflowStaticData('global').lastInvoice.status, needsReview: $getWorkflowStaticData('global').lastInvoice.needsReview } }}",
+        "options": {}
+      },
+      "id": "383bd46e-7e9c-41cb-89e8-6246dcfc0f1a",
+      "name": "⑬ 返回处理结果（给上传方）",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        2680,
+        460
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c72b5ca9-98b8-4146-8848-4d51134896c4",
+      "name": "🛟 全局错误兜底（Error Trigger）",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/WORKSPACE/WEBHOOK/PATH",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '⚠️ 发票 OCR 工作流出错：' + $json.error.message + '（工作流: ' + $json.workflow.name + '）' }) }}",
+        "options": {}
+      },
+      "id": "eb96206d-c072-4961-b03f-0e4de9e2fcd4",
+      "name": "🔔 出错时：Slack 告警（webhook 占位）",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1280,
+        720
+      ]
+    }
+  ],
+  "connections": {
+    "📌 本工作流做什么": {
+      "main": []
+    },
+    "🔑 需要配置的凭证（仅生产模式）": {
+      "main": []
+    },
+    "🧾 DeepSeek 发票 schema": {
+      "main": []
+    },
+    "⚠️ 扫描件发票（无文本层）": {
+      "main": []
+    },
+    "🛟 错误处理设计": {
+      "main": []
+    },
+    "📄 生产入口：Webhook 接收发票 PDF": {
+      "main": [
+        [
+          {
+            "node": "① 是 PDF 二进制文件吗？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "▶️ 演示入口：内置示例发票（无需上传）": {
+      "main": [
+        [
+          {
+            "node": "📦 载入示例发票文本（演示）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 载入示例发票文本（演示）": {
+      "main": [
+        [
+          {
+            "node": "🔀 入口汇合：Webhook / 演示",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "① 是 PDF 二进制文件吗？": {
+      "main": [
+        [
+          {
+            "node": "② 提取 PDF 文本（Extract from File）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "❌ 返回 400：请上传 PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "❌ 返回 400：请上传 PDF": {
+      "main": [
+        []
+      ]
+    },
+    "② 提取 PDF 文本（Extract from File）": {
+      "main": [
+        [
+          {
+            "node": "③ 提取到文本了吗？",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "③ 提取到文本了吗？": {
+      "main": [
+        [
+          {
+            "node": "🔀 入口汇合：Webhook / 演示",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "⚠️ 扫描件：提示需 OCR 服务（增值项）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⚠️ 扫描件：提示需 OCR 服务（增值项）": {
+      "main": [
+        []
+      ]
+    },
+    "🔀 入口汇合：Webhook / 演示": {
+      "main": [
+        [
+          {
+            "node": "④ 组装 DeepSeek 请求（发票 schema 在这里改）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "④ 组装 DeepSeek 请求（发票 schema 在这里改）": {
+      "main": [
+        [
+          {
+            "node": "⑤ DeepSeek: 发票结构化提取",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑤ DeepSeek: 发票结构化提取": {
+      "main": [
+        [
+          {
+            "node": "🔀 汇合：AI 成功 / 正则降级",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "⑤b 降级兜底：正则提取基础字段",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑤b 降级兜底：正则提取基础字段": {
+      "main": [
+        [
+          {
+            "node": "🔀 汇合：AI 成功 / 正则降级",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🔀 汇合：AI 成功 / 正则降级": {
+      "main": [
+        [
+          {
+            "node": "⑥ 解析 + 业务校验（小计+税=总额？）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "⑥ 解析 + 业务校验（小计+税=总额？）": {
+      "main": [
+        [
+          {
+            "node": "⑦ 明细行拆分",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "⑧ 校验通过？（无需人工复核）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑦ 明细行拆分": {
+      "main": [
+        [
+          {
+            "node": "⑪ 写入 Google Sheets：发票明细表",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑧ 校验通过？（无需人工复核）": {
+      "main": [
+        [
+          {
+            "node": "🔀 汇合：校验通过 / 人工复核提醒",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "🔔 需人工复核 → Slack 提醒",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔔 需人工复核 → Slack 提醒": {
+      "main": [
+        [
+          {
+            "node": "🔀 汇合：校验通过 / 人工复核提醒",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🔀 汇合：校验通过 / 人工复核提醒": {
+      "main": [
+        [
+          {
+            "node": "⑨ 生成汇总表行",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "⑨ 生成汇总表行": {
+      "main": [
+        [
+          {
+            "node": "⑩ 写入 Google Sheets：发票汇总表",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑩ 写入 Google Sheets：发票汇总表": {
+      "main": [
+        [
+          {
+            "node": "⑫ CSV 存档备份",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑪ 写入 Google Sheets：发票明细表": {
+      "main": [
+        []
+      ]
+    },
+    "⑫ CSV 存档备份": {
+      "main": [
+        [
+          {
+            "node": "⑬ 返回处理结果（给上传方）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "⑬ 返回处理结果（给上传方）": {
+      "main": [
+        []
+      ]
+    },
+    "🛟 全局错误兜底（Error Trigger）": {
+      "main": [
+        [
+          {
+            "node": "🔔 出错时：Slack 告警（webhook 占位）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔔 出错时：Slack 告警（webhook 占位）": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Singapore",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {
+    "⑤ DeepSeek: 发票结构化提取": [
+      {
+        "json": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"invoice_number\":\"INV-2026-00421\",\"invoice_date\":\"2026-12-18\",\"due_date\":\"2027-01-17\",\"vendor_name\":\"ACME Supplies Pte Ltd\",\"vendor_tax_id\":\"20-1234567-Z\",\"buyer_name\":\"Northwind Trading Co.\",\"currency\":\"SGD\",\"line_items\":[{\"description\":\"Consulting - n8n setup\",\"quantity\":2,\"unit_price\":750,\"amount\":1500},{\"description\":\"DeepSeek API integration\",\"quantity\":1,\"unit_price\":1200,\"amount\":1200},{\"description\":\"Training session (4h)\",\"quantity\":1,\"unit_price\":600,\"amount\":600}],\"subtotal\":3300,\"tax_rate\":9,\"tax_amount\":297,\"total_amount\":3597,\"notes\":\"Payment: Bank transfer within 30 days\"}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 520,
+            "completion_tokens": 260,
+            "total_tokens": 780
+          }
+        }
+      }
+    ],
+    "⑩ 写入 Google Sheets：发票汇总表": [
+      {
+        "json": {
+          "invoiceNumber": "INV-2026-00421",
+          "vendorName": "ACME Supplies Pte Ltd",
+          "buyerName": "Northwind Trading Co.",
+          "totalAmount": 3597,
+          "currency": "SGD",
+          "status": "booked",
+          "row_number": 42
+        }
+      }
+    ],
+    "⑪ 写入 Google Sheets：发票明细表": [
+      {
+        "json": {
+          "invoiceNumber": "INV-2026-00421",
+          "description": "Consulting - n8n setup",
+          "quantity": 2,
+          "unitPrice": 750,
+          "amount": 1500,
+          "currency": "SGD"
+        }
+      },
+      {
+        "json": {
+          "invoiceNumber": "INV-2026-00421",
+          "description": "DeepSeek API integration",
+          "quantity": 1,
+          "unitPrice": 1200,
+          "amount": 1200,
+          "currency": "SGD"
+        }
+      },
+      {
+        "json": {
+          "invoiceNumber": "INV-2026-00421",
+          "description": "Training session (4h)",
+          "quantity": 1,
+          "unitPrice": 600,
+          "amount": 600,
+          "currency": "SGD"
+        }
+      }
+    ]
+  },
+  "active": false,
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "28671444-8555-4537-b25c-5250b9e5c70a"
+  }
+}

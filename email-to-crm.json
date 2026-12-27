@@ -1,0 +1,977 @@
+{
+  "name": "邮件/表单咨询 → DeepSeek 评分打标 → CRM 自动入库（作品集 Demo）",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "<h3>邮件 / 表单咨询 → AI 评分打标 → CRM 自动入库</h3>客户咨询进来后自动完成：<br/>① 归一化（邮件/表单同一条链路）→ ② DeepSeek 评分+标签+摘要+回复草稿 → ③ 写入 CRM 并通知销售。<br/><br/><b>客户价值</b>：销售运营团队不再手工录线索，高意向线索 1 分钟内触达负责人。<br/><b>演示方式</b>：点击「▶️ 演示入口」执行，全链路用预置示例数据跑通，无需任何凭证。",
+        "height": 190,
+        "width": 520,
+        "color": 4
+      },
+      "id": "d8cca0c8-0942-44cb-b115-5f7ecb40fb93",
+      "name": "📌 本工作流做什么",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "<b>1. DeepSeek API Key</b>（Header Auth）<br/>name: <code>Authorization</code>，value: <code>Bearer sk-xxx</code>；<br/><b>2. CRM 三选一</b>（在「③ 解析」节点改 <code>crm</code> 字段）：<br/>• <code>sheets</code> → Google Service Account（googleApi）<br/>• <code>airtable</code> → Airtable Personal Access Token<br/>• <code>notion</code> → Notion API（Integration Token）<br/><b>3. 生产触发器</b>：IMAP 邮箱（sales@ 收件箱）<br/><b>4. 通知</b>：Gmail OAuth2（销售负责人邮箱）。<br/><br/>演示模式不需要任何凭证。",
+        "height": 220,
+        "width": 520,
+        "color": 5
+      },
+      "id": "8ba4df6d-133e-4002-9b5b-a080dbcf39e9",
+      "name": "🔑 需要配置的凭证（仅生产模式）",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -660,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "content": "提示词在「① 归一化 + 组装 AI 请求」Code 节点里，要求输出严格 JSON：<br/><b>score(1-10) / priority(hot|warm|cold) / tags / summary / suggestedReply / language</b>。<br/><br/>评分口径（什么算 hot）直接改 systemPrompt 即可，与下游节点解耦。",
+        "height": 130,
+        "width": 500,
+        "color": 3
+      },
+      "id": "f0ec60ec-b237-4ce7-9056-460a341d1b58",
+      "name": "🤖 DeepSeek 提示词位置",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        380,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "「⚙️ 演示模式开关」节点 <code>demoMode = true</code>（默认）。<br/><br/><b>true</b>：示例线索 → AI(预置结果) → 「🎬 演示投递」打印最终 CRM 行，不碰真实 API。<br/><b>false</b>：真实调用 IMAP / DeepSeek / CRM / Gmail。<br/><br/>注：IMAP 触发器开了 <code>continueRegularOutput</code>，凭证没配好时静默跳过，不影响表单/演示分支。",
+        "height": 170,
+        "width": 500,
+        "color": 6
+      },
+      "id": "54a7a2c0-eee2-450f-96f4-dec621017937",
+      "name": "🎬 演示模式 vs 生产模式",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1000,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "content": "① DeepSeek 节点 <code>continueErrorOutput</code>：AI 挂了走「②b 降级兜底」关键词规则打标，<b>线索不丢</b>；<br/>② 低意向线索只入库不打扰销售；<br/>③ 「🛟 全局错误兜底」→ Slack 告警。<br/><br/>降级链路演示：取消 DeepSeek 节点 pin、删掉凭证执行一次即可看到。",
+        "height": 140,
+        "width": 480,
+        "color": 7
+      },
+      "id": "a1e1f1fd-11b0-445a-9051-45db6033f104",
+      "name": "🛟 错误处理设计",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1900,
+        600
+      ]
+    },
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "downloadAttachments": false,
+        "format": "simple",
+        "options": {}
+      },
+      "id": "aec16e08-238c-4c9a-8774-3353311c6302",
+      "name": "📥 邮件触发器：IMAP 轮询 sales@ 收件箱",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        -380,
+        380
+      ],
+      "credentials": {
+        "imap": {
+          "id": "678acd80-119d-4cd6-b575-670b262b98bb",
+          "name": "IMAP 邮箱 (sales@)"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "formTitle": "Book a Demo / Contact Sales",
+        "formDescription": "Tell us about your automation needs — our team replies within 1 business day.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Name",
+              "fieldType": "text",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Email",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Company",
+              "fieldType": "text"
+            },
+            {
+              "fieldLabel": "Message",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "formSubmittedText": "✅ Thanks! We will get back to you within 1 business day."
+        }
+      },
+      "id": "52d432b5-8f34-47e2-a0a8-1260151cfe3b",
+      "name": "📝 表单触发器：官网留资表单",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.8,
+      "position": [
+        -380,
+        520
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "dfe49e0a-c982-4b92-aac3-c75a2f79c8ff",
+      "name": "▶️ 演示入口：内置示例咨询（无需凭证）",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -380,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 演示入口：内置示例咨询（对应 SAMPLE-DATA.md 的 lead-1）\nreturn [\n  {\n    json: {\n      formTitle: 'Sample Lead (Demo)',\n      Name: 'John Tan',\n      Email: 'john.tan@northwind.com',\n      Company: 'Northwind Trading Co.',\n      Message: 'Hi, we need help automating our quote-to-CRM process with n8n. Budget is approved and we need it live in about 2 weeks. Can you share pricing and a timeline?',\n    },\n  },\n];"
+      },
+      "id": "b3713af4-7bcd-4da7-b41d-a96bec98cf75",
+      "name": "📦 载入示例咨询（演示）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 3
+      },
+      "id": "d7a99437-4619-451b-9db2-dd49d0e6f203",
+      "name": "🔀 入口汇合：邮件 / 表单 / 演示",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        0,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// =============================================================\n// 演示模式开关\n// demoMode = true  : 用预置示例数据(pinData)全链路跑通，不需要任何凭证\n// demoMode = false : 生产模式，真实调用 IMAP / DeepSeek / CRM / Gmail\n// 上线前把下一行改为 false\n// =============================================================\nconst staticData = $getWorkflowStaticData('global');\nstaticData.demoMode = true;\nreturn $input.all();"
+      },
+      "id": "fce318ae-884b-4548-a110-49a10346e492",
+      "name": "⚙️ 演示模式开关（上线改 false）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -160,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 输入: 邮件(IMAP) / 表单(Form) / 演示示例 之一，统一成\"线索对象\"\n// 输出: 单条 item，携带 DeepSeek 请求体 aiPayload；线索原文暂存 staticData\nconst staticData = $getWorkflowStaticData('global');\n// 取第一个带邮箱的输入（三个触发器可能同时输出，取有效的那条）\nlet raw = null;\nconst all = $input.all();\nfor (const item of all) {\n  const j = item.json;\n  const email = j.formTitle ? (j.Email || '') : (j.fromEmail || '');\n  if (email) { raw = j; break; }\n}\nif (!raw) {\n  throw new Error('未解析出邮箱地址：表单字段 Email 或邮件 fromEmail 为空');\n}\nconst isForm = !!raw.formTitle;\nconst lead = {\n  name: isForm ? (raw.Name || 'Unknown') : (raw.from || 'Unknown'),\n  email: isForm ? raw.Email : raw.fromEmail,\n  company: isForm ? (raw.Company || '(未提供)') : '(邮件未提供)',\n  message: (isForm ? (raw.Message || '') : (raw.textPlain || raw.subject || '')).trim() || '(无正文)',\n  source: isForm ? 'form' : 'email',\n  receivedAt: raw.date || new Date().toISOString(),\n};\nstaticData.lastLead = lead;\nconst systemPrompt = [\n  '你是销售运营助理。分析客户咨询，只输出一个合法 JSON 对象，不要 markdown。字段:',\n  'score: 1-10 意向分(10=马上要买)',\n  'priority: \"hot\" | \"warm\" | \"cold\"',\n  'tags: 3-6个标签(字符串数组,如 [\"n8n\",\"b2b\",\"pricing-sensitive\"])',\n  'summary: 一句话中文摘要(<=60字)',\n  'suggestedReply: 建议回复草稿(<=120字,第一人称销售口吻)',\n  'language: \"zh\" | \"en\"',\n].join('\\n');\nreturn [\n  {\n    json: {\n      aiPayload: {\n        model: 'deepseek-chat',\n        temperature: 0.3,\n        response_format: { type: 'json_object' },\n        messages: [\n          { role: 'system', content: systemPrompt },\n          { role: 'user', content: JSON.stringify(lead) },\n        ],\n      },\n    },\n  },\n];"
+      },
+      "id": "c793b159-3309-4a9b-b05b-553495650286",
+      "name": "① 归一化：邮件/表单 → 统一线索 + 组装 AI 请求",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        120,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.deepseek.com/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.aiPayload) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "4f399a99-5c00-4b97-9b4b-d33803fa81c0",
+      "name": "② DeepSeek: 评分 + 标签 + 摘要 + 回复草稿",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        400,
+        480
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "25cbf18c-6611-44b3-982b-c60276fcff32",
+          "name": "DeepSeek API Key"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 输入: DeepSeek 响应(②节点输出)。输出: 单条 CRM 行\nconst staticData = $getWorkflowStaticData('global');\nconst response = $input.first().json;\nconst content = response.choices && response.choices[0] && response.choices[0].message && response.choices[0].message.content;\nlet parsed = {};\ntry {\n  parsed = typeof content === 'string' ? JSON.parse(content) : content;\n} catch (e) {\n  throw new Error('AI 返回的 JSON 解析失败: ' + e.message);\n}\nconst lead = staticData.lastLead || {};\nconst score = Number(parsed.score || 0);\nconst priority = parsed.priority || 'cold';\nstaticData.lastLeadScore = score;\nreturn [\n  {\n    json: {\n      name: lead.name,\n      email: lead.email,\n      company: lead.company,\n      message: lead.message,\n      source: lead.source,\n      receivedAt: lead.receivedAt,\n      ownerEmail: 'sales-owner@yourcompany.com', // ← 改成真实销售负责人邮箱\n      crm: 'sheets', // ← 客户用哪个 CRM 就改哪个: sheets / airtable / notion\n      score: score,\n      priority: priority,\n      tags: parsed.tags || [],\n      tagsJoined: (parsed.tags || []).join(', '),\n      summary: parsed.summary || '',\n      suggestedReply: parsed.suggestedReply || '',\n      language: parsed.language || 'zh',\n      needsHumanReview: score >= 8,\n      demoMode: staticData.demoMode === true,\n    },\n  },\n];"
+      },
+      "id": "f47323bd-0172-47c1-9d44-d43ec08cdb0c",
+      "name": "③ 解析 AI → CRM 行（含标签/优先级/评分）",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// ② DeepSeek 失败时的降级路径：关键词规则打标，保证线索不丢\nconst staticData = $getWorkflowStaticData('global');\nconst lead = staticData.lastLead || {};\nconst text = ((lead.message || '') + ' ' + (lead.company || '')).toLowerCase();\nconst hotWords = ['urgent', 'asap', '立即', '马上', '尽快', 'budget', '预算'];\nconst warmWords = ['interested', 'pricing', '价格', '报价', 'demo', '想了解'];\nconst tags = [];\nif (hotWords.some(function (w) { return text.indexOf(w) !== -1; })) tags.push('hot-keyword');\nif (warmWords.some(function (w) { return text.indexOf(w) !== -1; })) tags.push('warm-keyword');\nif (lead.source === 'email') tags.push('email');\nif (lead.source === 'form') tags.push('website-form');\nconst isHot = hotWords.some(function (w) { return text.indexOf(w) !== -1; });\nconst isWarm = warmWords.some(function (w) { return text.indexOf(w) !== -1; });\nconst score = isHot ? 8 : (isWarm ? 5 : 2);\nconst priority = score >= 8 ? 'hot' : (score >= 5 ? 'warm' : 'cold');\nstaticData.lastLeadScore = score;\nreturn [\n  {\n    json: {\n      name: lead.name, email: lead.email, company: lead.company, message: lead.message,\n      source: lead.source, receivedAt: lead.receivedAt,\n      ownerEmail: 'sales-owner@yourcompany.com',\n      crm: 'sheets',\n      score: score, priority: priority, tags: tags, tagsJoined: tags.join(', '),\n      summary: '(AI 不可用，关键词降级) ' + String(lead.message).slice(0, 60),\n      suggestedReply: '',\n      language: 'zh',\n      needsHumanReview: score >= 8,\n      degraded: true,\n      demoMode: staticData.demoMode === true,\n    },\n  },\n];"
+      },
+      "id": "e85c125b-64a2-494a-acad-a0cd517ecea7",
+      "name": "②b 降级兜底：关键词规则打标",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 2
+      },
+      "id": "6b7c4dfb-4e14-45e3-9225-50881fb544da",
+      "name": "🔀 汇合：AI 成功 / 降级两条路径",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.3,
+      "position": [
+        1140,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d57fbdd1-1331-457e-89f0-49c371946e7c",
+              "leftValue": "={{ $json.demoMode }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "8a9682e1-1a06-48cf-8715-9bb7d08ae83a",
+      "name": "④ 演示模式？",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1320,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// 演示模式：不调用 CRM / 邮件 API，直接展示最终 CRM 行\nconst items = $input.all();\nconst out = items.map(function (i) {\n  console.log('==== CRM 入库行（演示） ====');\n  console.log(JSON.stringify(i.json, null, 2));\n  return {\n    json: {\n      crmRow: {\n        Name: i.json.name, Email: i.json.email, Company: i.json.company,\n        Source: i.json.source, Score: i.json.score, Priority: i.json.priority,\n        Tags: i.json.tagsJoined, Summary: i.json.summary, ReceivedAt: i.json.receivedAt,\n      },\n      note: '演示模式: 未真实写入 CRM。把「演示模式开关」改为 false 即写入真实 CRM。',\n    },\n  };\n});\nreturn out;"
+      },
+      "id": "022488eb-e23e-4edd-be15-63bb80306483",
+      "name": "🎬 演示投递：打印最终 CRM 行",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1240,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.crm }}",
+                    "rightValue": "sheets",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.crm }}",
+                    "rightValue": "airtable",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.crm }}",
+                    "rightValue": "notion",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "416eef19-58f5-4862-8b8c-721187fd1fc3",
+      "name": "⑤ 按客户 CRM 路由",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        1240,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "serviceAccount",
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": {
+          "mode": "list",
+          "value": ""
+        },
+        "sheetName": {
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {
+          "useAppend": true
+        }
+      },
+      "id": "41dee9d2-dc98-4411-9fa0-a1c84cbc7752",
+      "name": "Google Sheets 版 CRM（SMB 最常见）",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1520,
+        380
+      ],
+      "credentials": {
+        "googleApi": {
+          "id": "8edfdd95-f88f-4951-85cb-814f8cb69f1a",
+          "name": "Google Service Account (Sheets)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "authentication": "airtableTokenApi",
+        "resource": "record",
+        "operation": "create",
+        "base": {
+          "mode": "list",
+          "value": ""
+        },
+        "table": {
+          "mode": "list",
+          "value": ""
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {}
+        },
+        "options": {
+          "typecast": true
+        }
+      },
+      "id": "bed8a4c9-e055-4000-85d5-1c91d50cafad",
+      "name": "Airtable 版 CRM",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.2,
+      "position": [
+        1520,
+        520
+      ],
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "522418f8-eb82-43bb-8f58-6e549b9b5778",
+          "name": "Airtable Personal Access Token"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.notion.com/v1/pages",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "notionApi",
+        "sendHeaders": true,
+        "specifyHeaders": "keypair",
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Notion-Version",
+              "value": "2022-06-28"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ parent: { database_id: 'YOUR_NOTION_DATABASE_ID' }, properties: { Name: { title: [{ text: { content: $json.name } }] }, Email: { email: $json.email }, Company: { rich_text: [{ text: { content: $json.company } }] }, Score: { number: $json.score }, Priority: { select: { name: $json.priority } }, Tags: { multi_select: ($json.tags || []).map(function (t) { return { name: t }; }) }, Summary: { rich_text: [{ text: { content: $json.summary } }] }, Source: { select: { name: $json.source } }, Message: { rich_text: [{ text: { content: $json.message } }] } } }) }}",
+        "options": {}
+      },
+      "id": "22d13c23-60a1-48c4-ad83-5d78eaae2772",
+      "name": "Notion 版 CRM（HTTP API 直连）",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1520,
+        660
+      ],
+      "credentials": {
+        "notionApi": {
+          "id": "40747a41-080d-4de0-9588-922bf59368c2",
+          "name": "Notion API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "069b3758-9a26-4c12-93d9-dabd7ccbc621",
+              "leftValue": "={{ $getWorkflowStaticData('global').lastLeadScore }}",
+              "rightValue": 8,
+              "operator": {
+                "type": "number",
+                "operation": "largerEqual"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "744ad6d5-79ba-40a6-afa4-62519e99eec6",
+      "name": "⑥ 高意向线索？(评分 ≥ 8)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1800,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "oAuth2",
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.ownerEmail }}",
+        "subject": "=🔥 High-intent lead: {{ $json.name }} / {{ $json.company }} (Score {{ $json.score }})",
+        "emailType": "text",
+        "message": "=Lead: {{ $json.name }} ({{ $json.email }})\nCompany: {{ $json.company }}\nScore: {{ $json.score }} - {{ $json.priority }}\nTags: {{ $json.tagsJoined }}\nSummary: {{ $json.summary }}\n\nSuggested reply:\n{{ $json.suggestedReply }}"
+      },
+      "id": "c0aecdd2-2074-4e34-9f90-d46ff1f0eda9",
+      "name": "📧 通知销售负责人（Gmail）",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        420
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "fe3ca514-cc87-4c42-ad89-6ea66e06f458",
+          "name": "Gmail OAuth2 (销售通知邮箱)"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "5c2085a6-778e-495a-99db-a0bf5fd0be1b",
+      "name": "💤 低意向：仅入库，不打扰销售",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2080,
+        600
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "38f74a08-59c8-43b5-8456-59d37e56d018",
+      "name": "🛟 全局错误兜底（Error Trigger）",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        400,
+        720
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.slack.com/services/YOUR/WORKSPACE/WEBHOOK/PATH",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: '⚠️ 邮件/表单 CRM 工作流出错：' + $json.error.message + '（工作流: ' + $json.workflow.name + '）' }) }}",
+        "options": {}
+      },
+      "id": "457d1fb1-e8b8-447f-98d4-810e3348ab3f",
+      "name": "🔔 出错时：Slack 告警（webhook 占位）",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        680,
+        720
+      ]
+    }
+  ],
+  "connections": {
+    "📌 本工作流做什么": {
+      "main": []
+    },
+    "🔑 需要配置的凭证（仅生产模式）": {
+      "main": []
+    },
+    "🤖 DeepSeek 提示词位置": {
+      "main": []
+    },
+    "🎬 演示模式 vs 生产模式": {
+      "main": []
+    },
+    "🛟 错误处理设计": {
+      "main": []
+    },
+    "📥 邮件触发器：IMAP 轮询 sales@ 收件箱": {
+      "main": [
+        [
+          {
+            "node": "🔀 入口汇合：邮件 / 表单 / 演示",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📝 表单触发器：官网留资表单": {
+      "main": [
+        [
+          {
+            "node": "🔀 入口汇合：邮件 / 表单 / 演示",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "▶️ 演示入口：内置示例咨询（无需凭证）": {
+      "main": [
+        [
+          {
+            "node": "📦 载入示例咨询（演示）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "📦 载入示例咨询（演示）": {
+      "main": [
+        [
+          {
+            "node": "🔀 入口汇合：邮件 / 表单 / 演示",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "🔀 入口汇合：邮件 / 表单 / 演示": {
+      "main": [
+        [
+          {
+            "node": "⚙️ 演示模式开关（上线改 false）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [],
+        []
+      ]
+    },
+    "⚙️ 演示模式开关（上线改 false）": {
+      "main": [
+        [
+          {
+            "node": "① 归一化：邮件/表单 → 统一线索 + 组装 AI 请求",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "① 归一化：邮件/表单 → 统一线索 + 组装 AI 请求": {
+      "main": [
+        [
+          {
+            "node": "② DeepSeek: 评分 + 标签 + 摘要 + 回复草稿",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "② DeepSeek: 评分 + 标签 + 摘要 + 回复草稿": {
+      "main": [
+        [
+          {
+            "node": "③ 解析 AI → CRM 行（含标签/优先级/评分）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "②b 降级兜底：关键词规则打标",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "③ 解析 AI → CRM 行（含标签/优先级/评分）": {
+      "main": [
+        [
+          {
+            "node": "🔀 汇合：AI 成功 / 降级两条路径",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "②b 降级兜底：关键词规则打标": {
+      "main": [
+        [
+          {
+            "node": "🔀 汇合：AI 成功 / 降级两条路径",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "🔀 汇合：AI 成功 / 降级两条路径": {
+      "main": [
+        [
+          {
+            "node": "④ 演示模式？",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "④ 演示模式？": {
+      "main": [
+        [
+          {
+            "node": "🎬 演示投递：打印最终 CRM 行",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "⑤ 按客户 CRM 路由",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🎬 演示投递：打印最终 CRM 行": {
+      "main": [
+        []
+      ]
+    },
+    "⑤ 按客户 CRM 路由": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets 版 CRM（SMB 最常见）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Airtable 版 CRM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notion 版 CRM（HTTP API 直连）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets 版 CRM（SMB 最常见）": {
+      "main": [
+        [
+          {
+            "node": "⑥ 高意向线索？(评分 ≥ 8)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Airtable 版 CRM": {
+      "main": [
+        [
+          {
+            "node": "⑥ 高意向线索？(评分 ≥ 8)",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Notion 版 CRM（HTTP API 直连）": {
+      "main": [
+        [
+          {
+            "node": "⑥ 高意向线索？(评分 ≥ 8)",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "⑥ 高意向线索？(评分 ≥ 8)": {
+      "main": [
+        [
+          {
+            "node": "📧 通知销售负责人（Gmail）",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "💤 低意向：仅入库，不打扰销售",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "📧 通知销售负责人（Gmail）": {
+      "main": [
+        []
+      ]
+    },
+    "💤 低意向：仅入库，不打扰销售": {
+      "main": [
+        []
+      ]
+    },
+    "🛟 全局错误兜底（Error Trigger）": {
+      "main": [
+        [
+          {
+            "node": "🔔 出错时：Slack 告警（webhook 占位）",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "🔔 出错时：Slack 告警（webhook 占位）": {
+      "main": [
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Singapore",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {
+    "② DeepSeek: 评分 + 标签 + 摘要 + 回复草稿": [
+      {
+        "json": {
+          "choices": [
+            {
+              "index": 0,
+              "message": {
+                "role": "assistant",
+                "content": "{\"score\":9,\"priority\":\"hot\",\"tags\":[\"n8n\",\"automation\",\"b2b\",\"50+ employees\",\"pricing-sensitive\"],\"summary\":\"B2B 客户想用 n8n 自动化报价单生成与 CRM 入库，预算已批、要求两周内上线。\",\"suggestedReply\":\"Hi John, thanks for reaching out! We can deliver the quote-to-CRM workflow in about 3 days. Would Tuesday 10am work for a quick scoping call?\",\"language\":\"en\"}"
+              },
+              "finish_reason": "stop"
+            }
+          ],
+          "usage": {
+            "prompt_tokens": 350,
+            "completion_tokens": 180,
+            "total_tokens": 530
+          }
+        }
+      }
+    ],
+    "Google Sheets 版 CRM（SMB 最常见）": [
+      {
+        "json": {
+          "name": "John Tan",
+          "email": "john.tan@northwind.com",
+          "company": "Northwind Trading Co.",
+          "source": "form",
+          "score": 9,
+          "priority": "hot",
+          "tagsJoined": "n8n, automation, b2b, 50+ employees, pricing-sensitive",
+          "summary": "B2B 客户想用 n8n 自动化报价单生成与 CRM 入库。",
+          "receivedAt": "2026-12-28T01:00:00Z",
+          "row_number": 12
+        }
+      }
+    ],
+    "Airtable 版 CRM": [
+      {
+        "json": {
+          "id": "recXXXX",
+          "fields": {
+            "Name": "John Tan",
+            "Score": 9,
+            "Priority": "hot"
+          },
+          "createdTime": "2026-12-28T01:00:00Z"
+        }
+      }
+    ],
+    "Notion 版 CRM（HTTP API 直连）": [
+      {
+        "json": {
+          "id": "page-uuid-000",
+          "url": "https://www.notion.so/John-Tan",
+          "created_time": "2026-12-28T01:00:00Z"
+        }
+      }
+    ]
+  },
+  "active": false,
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9b880a4e-dd9a-46f2-9a41-3554a1754d07"
+  }
+}
