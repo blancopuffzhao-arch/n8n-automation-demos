@@ -24,3 +24,8 @@ n8n → 导入 workflow JSON → 打开对应 workflow → 直接 Execute（演�
 ## License
 
 MIT
+
+## 作者
+
+- X：[@HavenQuant](https://x.com/HavenQuant)
+- 更多自动化与 AI 工具：https://github.com/blancopuffzhao-arch
